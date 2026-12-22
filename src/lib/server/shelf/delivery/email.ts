@@ -30,6 +30,7 @@ export async function sendEmail(message: {
 	if (error) throw new Error(`Resend rejected the email: ${error.message}`);
 }
 
+/** Emails a book. Amazon reflows a PDF into a Kindle book when the subject is "Convert". */
 export function emailBook(options: {
 	to: string;
 	fileName: string;
@@ -38,7 +39,7 @@ export function emailBook(options: {
 }) {
 	return sendEmail({
 		to: options.to,
-		subject: options.title,
+		subject: options.fileName.endsWith('.pdf') ? 'Convert' : options.title,
 		text: `${options.title}, delivered by Shelf.`,
 		attachment: { fileName: options.fileName, bytes: options.bytes }
 	});

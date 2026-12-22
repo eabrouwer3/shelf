@@ -24,7 +24,8 @@ export type Permission = 'open' | 'pending' | 'private';
 
 export type CollectionParam = { name: string; description: string; required: boolean };
 
-export type BuiltBook = { title: string; fileName: string; epub: Uint8Array; summary: string };
+/** A finished file to deliver: an EPUB, or a publisher's PDF passed through. */
+export type BuiltBook = { title: string; fileName: string; bytes: Uint8Array; summary: string };
 
 /** What a collection can build from the page the extension is on. */
 export type PageMatch = { label: string; params: Record<string, string> };
@@ -53,7 +54,7 @@ async function packBook(book: Book): Promise<BuiltBook> {
 	return {
 		title: book.title,
 		fileName: `${book.id}.epub`,
-		epub,
+		bytes: epub,
 		summary: `${book.chapters.length} chapters, ${book.linked.length} linked articles, ${(epub.byteLength / 1024 / 1024).toFixed(1)} MB`
 	};
 }
@@ -157,6 +158,10 @@ function publicationUri(segments: string[]) {
 	return segments.length >= length ? `/${segments.slice(0, length).join('/')}` : null;
 }
 
+function isPdf(url: URL) {
+	return /\.pdf$/i.test(url.pathname);
+}
+
 const linkSources = [fairLinks, churchLinks, interpreterLinks];
 
 function hostName(url: string) {
@@ -200,7 +205,7 @@ export const collections: Collection[] = [
 			return {
 				title,
 				fileName: `interpreter-${slug}.epub`,
-				epub,
+				bytes: epub,
 				summary: 'official Interpreter Foundation EPUB, unchanged (CC BY-NC-ND 4.0)'
 			};
 		},
@@ -223,7 +228,27 @@ export const collections: Collection[] = [
 			linkedParam
 		],
 		build: pagesBook,
-		match: () => ({ label: 'This page', params: {} })
+		match: (url) => (isPdf(url) ? null : { label: 'This page', params: {} })
+	},
+	{
+		id: 'pdf',
+		title: 'PDF',
+		permission: 'private',
+		params: [{ name: 'url', description: 'URL of a PDF file', required: true }],
+		async build(params) {
+			const url = requireParam(params, 'url');
+			const bytes = await fetchBytes(url);
+			if (new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-')
+				throw new Error(`${url} isn’t a PDF`);
+			const name = decodeURIComponent(new URL(url).pathname.split('/').at(-1)!).slice(0, -4);
+			return {
+				title: name.replace(/[_-]+/g, ' ').trim(),
+				fileName: `${slugify(name)}.pdf`,
+				bytes,
+				summary: `PDF as published, ${(bytes.byteLength / 1024 / 1024).toFixed(1)} MB`
+			};
+		},
+		match: (url) => (isPdf(url) ? { label: 'This PDF', params: { url: url.href } } : null)
 	},
 	{
 		id: 'fair-ces-rebuttal',
@@ -314,7 +339,7 @@ export const collections: Collection[] = [
 			return {
 				title: `Interpreter, Volume ${volume}`,
 				fileName: `interpreter-volume-${volume}.epub`,
-				epub: await fetchBytes(
+				bytes: await fetchBytes(
 					`https://cdn.interpreterfoundation.org/jnlepub/Interpreter-Volume-${volume}-EPUB.epub`
 				),
 				summary: 'official Interpreter Foundation EPUB, unchanged (CC BY-NC-ND 4.0)'
@@ -397,7 +422,7 @@ export function optionsForPage(page: PageInfo, available: Collection[] = collect
 /** Options for a bare link (one shared with Claude): fetches the page for its title and links, so series show up too. */
 export async function optionsForLink(url: string, available: Collection[] = collections) {
 	const options = optionsForUrl(url, available);
-	if (options.length !== 1) return options;
+	if (options.length !== 1 || options[0].collectionId !== 'pages') return options;
 	const html = await fetchText(url, { maxAgeSeconds: 60 * 60 }).catch(() => '');
 	const title = loadFragment(html)('title').first().text().trim();
 	return optionsForPage({ url, title, links: pageLinks(html, url) }, available);

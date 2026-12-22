@@ -63,6 +63,7 @@ extension should offer it, and `build(params)` makes the book.
 | Recipe                       | Offered on                                        | Builds                                                              |
 | ---------------------------- | ------------------------------------------------- | ------------------------------------------------------------------- |
 | `pages`                      | Any page                                          | This page (or a bundle), via a site adapter or the captured article |
+| `pdf`                        | A link to a PDF file                              | The PDF as published; Kindle reflows it                             |
 | `interpreter-article`        | Interpreter articles                              | The publisher's EPUB, unchanged                                     |
 | `liahona`, `friend`, `ftsoy` | A magazine issue or article in the Gospel Library | The whole issue                                                     |
 | `gospel-library`             | Other Gospel Library pages                        | The whole book, scripture volume or conference session              |

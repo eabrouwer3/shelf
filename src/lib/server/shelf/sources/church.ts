@@ -1,8 +1,10 @@
-import { fetchJson, fetchText } from '../http';
+import type { Cheerio } from 'cheerio';
+import type { AnyNode } from 'domhandler';
+import { fetchText } from '../http';
 import type { Chapter, LinkSource } from '../model';
 import { escapeXml, loadFragment, sanitize, serialize } from '../xhtml';
 
-type StudyFootnote = { id: string; marker: string; text: string };
+type StudyFootnote = { id: string; marker?: string; text: string };
 type StudyPage = {
 	meta: { title: string };
 	content: { body: string; footnotes?: Record<string, StudyFootnote> };
@@ -18,6 +20,11 @@ export type StudyReference = { uri: string; verses: number[] };
 
 const origin = 'https://www.churchofjesuschrist.org';
 const imageWidth = 1000;
+const daySeconds = 24 * 60 * 60;
+
+function studyUrl(uri: string) {
+	return `${origin}/study${uri}?lang=eng`;
+}
 
 function expandVerses(spec: string): number[] {
 	return spec
@@ -106,10 +113,97 @@ export function renderStudyPage(page: StudyPage, verses: number[]) {
 	return { title: page.meta.title, html: sanitize(serialize($) + notesHtml) };
 }
 
-function fetchStudyPage(uri: string) {
-	return fetchJson<StudyPage>(
-		`${origin}/study/api/v3/language-pages/type/content?lang=eng&uri=${encodeURIComponent(uri)}`
+/**
+ * Reads the article out of a served study page. The page lists its footnotes by marker
+ * ("1."), so each is matched to the id its reference in the text points at (`#note1`).
+ */
+export function parseStudyPage(html: string): StudyPage {
+	const $ = loadFragment(html);
+	const article = $('article[data-uri]').first();
+	const body = article.children('.body');
+	if (!body.length) throw new Error('No article found on the study page');
+	const idByMarker = new Map(
+		article
+			.find('a.note-ref')
+			.toArray()
+			.map((ref) => [
+				$(ref).find('sup.marker').attr('data-value') ?? '',
+				($(ref).attr('href') ?? '').slice(1)
+			])
 	);
+	const footnotes: Record<string, StudyFootnote> = {};
+	body
+		.children('footer')
+		.find('li[data-full-marker]')
+		.each((_, note) => {
+			const id = idByMarker.get(($(note).attr('data-full-marker') ?? '').replace(/\.$/, ''));
+			if (id) footnotes[id] = { id, text: $(note).html() ?? '' };
+		});
+	body.children('footer').remove();
+	body.find('nav, link, noscript').remove();
+	body.find('a[href*="/imgs/"]:has(img)').each((_, link) => {
+		$(link).replaceWith($(link).contents());
+	});
+	return {
+		meta: { title: $('title').not('svg title').first().text().trim() },
+		content: { body: (body.html() ?? '').trim(), footnotes }
+	};
+}
+
+async function fetchStudyPage(uri: string) {
+	return parseStudyPage(await fetchText(studyUrl(uri)));
+}
+
+/**
+ * Reads a publication's served contents page. Handbook-style chapters are listed as a
+ * section of links into one page (`…/3-principles#title_number2`), which become one entry.
+ */
+export function parseToc(html: string, uri: string): Toc {
+	const $ = loadFragment(html);
+	const manifest = $('nav.manifest').first();
+	if (!manifest.length) throw new Error(`No table of contents found for ${uri}`);
+	const readUrl = (link: AnyNode) => new URL($(link).attr('href')!, origin);
+	const readList = (list: Cheerio<AnyNode>): TocEntry[] =>
+		list
+			.children('li')
+			.toArray()
+			.flatMap((node): TocEntry[] => {
+				const item = $(node);
+				const nested = item.find('ul').first();
+				if (nested.length) {
+					const title = item.find('.title').first().text().trim();
+					const urls = nested.find('a[href^="/study/"]').toArray().map(readUrl);
+					const [first] = urls;
+					const isOnePage =
+						first && urls.every((url) => url.hash && url.pathname === first.pathname);
+					return isOnePage
+						? [{ content: { uri: first.pathname.slice('/study'.length), title } }]
+						: [{ section: { title, entries: readList(nested) } }];
+				}
+				const link = item.find('a[href^="/study/"]').first();
+				if (!link.length) return [];
+				return [
+					{
+						content: {
+							uri: readUrl(link[0]).pathname.slice('/study'.length),
+							title: link.find('[class*="headings"]').first().text().trim() || link.text().trim()
+						}
+					}
+				];
+			});
+	return {
+		title: $('h1').first().text().trim(),
+		uri,
+		entries: manifest
+			.children()
+			.toArray()
+			.flatMap((node) => {
+				const block = $(node);
+				if (!block.is('section')) return block.is('ul') ? readList(block) : [];
+				const title = block.children('header').find('.title').first().text().trim();
+				return [{ section: { title, entries: readList(block.children('ul')) } }];
+			})
+	};
 }
 
 /**
@@ -140,14 +234,12 @@ export async function fetchChurchBook(
 	uri: string,
 	region?: string
 ): Promise<{ title: string; chapters: Chapter[] }> {
-	const toc = await fetchJson<Toc>(
-		`${origin}/study/api/v3/language-pages/type/toc?lang=eng&uri=${encodeURIComponent(uri)}`
-	);
+	const toc = parseToc(await fetchText(studyUrl(uri), { maxAgeSeconds: daySeconds }), uri);
 	const chapters = await Promise.all(
 		tocPages(toc, region).map(async (entry) => ({
 			title: entry.title.replace(/\u00a0/g, ' '),
 			section: entry.section,
-			sourceUrl: `${origin}/study${entry.uri}?lang=eng`,
+			sourceUrl: studyUrl(entry.uri),
 			html: renderStudyPage(await fetchStudyPage(entry.uri), []).html,
 			notes: []
 		}))
@@ -166,11 +258,13 @@ function magazineSlug(magazine: Magazine) {
 	return magazine === 'ftsoy' ? 'for-the-strength-of-youth' : magazine;
 }
 
+function fetchMagazineLanding(magazine: Magazine) {
+	return fetchText(studyUrl(`/magazines/${magazineSlug(magazine)}`), { maxAgeSeconds: daySeconds });
+}
+
 /** Finds the newest issue (e.g. `/liahona/2026/12`) listed on a magazine's landing page, refreshed daily. */
 export async function latestIssueUri(magazine: Magazine) {
-	const landing = await fetchText(`${origin}/study/magazines/${magazineSlug(magazine)}?lang=eng`, {
-		maxAgeSeconds: 24 * 60 * 60
-	});
+	const landing = await fetchMagazineLanding(magazine);
 	const issues = [
 		...landing.matchAll(new RegExp(`/study(/${magazine}/\\d{4}/\\d{2})\\b`, 'g'))
 	].map((match) => match[1]);
@@ -178,17 +272,10 @@ export async function latestIssueUri(magazine: Magazine) {
 	return issues.sort().at(-1)!;
 }
 
-type MagazineCollection = { sections: { entries: { uri: string; src?: string }[] }[] };
-
-/** The issue's printed cover, as listed on the magazine's collection page; null when it isn't listed. */
+/** The issue's printed cover, as shown on the magazine's landing page; null when it isn't listed. */
 export async function issueCoverUrl(magazine: Magazine, uri: string) {
-	const collection = await fetchJson<MagazineCollection>(
-		`${origin}/study/api/v3/language-pages/type/collection?lang=eng&uri=${encodeURIComponent(`/magazines/${magazineSlug(magazine)}`)}`,
-		{ maxAgeSeconds: 24 * 60 * 60 }
-	);
-	const src = collection.sections
-		.flatMap((section) => section.entries)
-		.find((entry) => entry.uri === uri)?.src;
+	const $ = loadFragment(await fetchMagazineLanding(magazine));
+	const src = $(`a[href^="/study${uri}?"] img`).first().attr('src');
 	return src?.replace(/\/full\/[^/]+\/0\/default/, '/full/!1600,/0/default') ?? null;
 }
 

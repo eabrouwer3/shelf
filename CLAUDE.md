@@ -21,7 +21,7 @@ README.md for the product and docs/permissions.md for content licensing.
 - `src/lib/server/shelf/`: the book pipeline. It doesn't depend on SvelteKit, so the CLI and the worker import it directly.
   - `model.ts`: `Book`, `Chapter`, `Note`, `LinkedArticle`, `LinkSource`
   - `sources/`: one adapter per site. `fair.ts` (WordPress REST + MediaWiki API),
-    `church.ts` (the unofficial study content and table-of-contents APIs used by churchofjesuschrist.org: linked passages, whole books, magazine issues),
+    `church.ts` (the served study and contents pages of churchofjesuschrist.org: linked passages, whole books, magazine issues),
     `interpreter.ts` (the publisher's own per-article EPUBs)
   - `links.ts`: rewrites links by the `linked` mode (`none` by default, `excerpts`, `full`): linked pages go into an appendix one level deep (whole or cut to their opening), scripture becomes pop-up footnotes, and other links stay web links with a numbered note showing the address; links to image files show the image. `normalizeUrl` (https, canonical host) is for matching adapters and keys; fetch with `absoluteUrl`, which keeps the URL as written
   - `epub.ts`: EPUB3 writer. Spine order: title, chapters, sources, linked-article index, linked articles
