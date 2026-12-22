@@ -11,6 +11,8 @@ The `pages` recipe, which builds a book from whatever page the extension is on, 
 the allowlisted user's own reading, like saving a page to read later. Pages from FAIR, the Church and
 Interpreter still go through their site adapters, so Interpreter text stays unchanged.
 
+The `pdf` recipe is `private` for the same reason: it sends a PDF the user links to, unchanged, to their own device.
+
 ## Status (checked 2026-11-29)
 
 | Publisher                                       | Terms                                                                                                                                                                                                                                                                                                  | Status    | Notes                                                                                                                                                                                                                                                                                                     |

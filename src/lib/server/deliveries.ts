@@ -77,11 +77,11 @@ async function processDelivery(id: number) {
 			await emailBook({
 				to: target.address,
 				fileName: book.fileName,
-				bytes: book.epub,
+				bytes: book.bytes,
 				title: book.title
 			});
 		} else {
-			await Bun.write(deliveryFile(id), book.epub);
+			await Bun.write(deliveryFile(id), book.bytes);
 		}
 		await db
 			.update(delivery)

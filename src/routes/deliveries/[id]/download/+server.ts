@@ -14,7 +14,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 	if (!row || !file || !(await file.exists())) error(404, 'Not found');
 	return new Response(file, {
 		headers: {
-			'content-type': 'application/epub+zip',
+			'content-type': row.fileName?.endsWith('.pdf') ? 'application/pdf' : 'application/epub+zip',
 			'content-disposition': `attachment; filename="${row.fileName ?? `${row.id}.epub`}"`
 		}
 	});

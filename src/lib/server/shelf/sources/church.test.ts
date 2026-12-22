@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { parseStudyUrl, renderStudyPage, tocPages } from './church';
+import { parseStudyPage, parseStudyUrl, parseToc, renderStudyPage, tocPages } from './church';
 
 describe('parseStudyUrl', () => {
 	it.each([
@@ -97,6 +97,70 @@ describe('renderStudyPage', () => {
 		expect(rendered.html).not.toContain('<h1>');
 		expect(rendered.html).toContain('<p>By Someone</p>');
 		expect(rendered.html).toContain('/imgs/abc/full/!1000,/0/default');
+	});
+});
+
+describe('parseStudyPage', () => {
+	it('reads the article, its title and its footnotes from a served page', () => {
+		const page = parseStudyPage(`<html><head><title>An Article</title></head><body>
+<svg><title>Close</title></svg>
+<article data-uri="/liahona/2027/01/an-article"><div class="body">
+<div><nav><a href="/study?lang=eng">Library</a></nav></div><link rel="stylesheet" href="x.css"/>
+<header><h1>An Article</h1></header>
+<div class="body-block"><p id="p1">Claim.<a class="note-ref" href="#note1"><sup class="marker" data-value="1"></sup></a></p>
+<figure><a href="https://www.churchofjesuschrist.org/imgs/abc/full/!800,/0/default"><img src="https://www.churchofjesuschrist.org/imgs/abc/full/!800,/0/default" alt="x"/></a></figure></div>
+<footer><ul><li data-full-marker="1."><p id="n1">A source.</p></li></ul></footer>
+</div></article></body></html>`);
+		expect(page.meta.title).toBe('An Article');
+		const { html } = renderStudyPage(page, []);
+		expect(html).toContain('<a href="#note1"><sup>1</sup></a>');
+		expect(html).toContain('<li id="note1"><p id="n1">A source.</p></li>');
+		expect(html).toContain('/imgs/abc/full/!1000,/0/default');
+		expect(html).not.toContain('Library');
+		expect(html).not.toContain('<a href="https://www.churchofjesuschrist.org/imgs');
+	});
+
+	it('rejects a page without an article', () => {
+		expect(() => parseStudyPage('<html><body><p>Not found</p></body></html>')).toThrow(
+			'No article'
+		);
+	});
+});
+
+describe('parseToc', () => {
+	const link = (href: string, title: string) =>
+		`<li><article><a href="/study${href}"><div><span>By Someone</span></div><div class="eden-headings-h4">${title}</div></a></article></li>`;
+	const section = (title: string, items: string) =>
+		`<li data-collapsible="true"><details><summary><h2><p class="title">${title}</p></h2></summary><ul>${items}</ul></details></li>`;
+
+	it('reads sections, regional groups and article titles of an issue', () => {
+		const toc = parseToc(
+			`<h1>Liahona January 2027</h1><nav class="manifest"><ul>${section(
+				'Regional Articles',
+				`<li><h2 class="label"><p class="title">United States and Canada Section</p></h2><ul>${link('/liahona/2027/01/us?lang=eng', 'Local')}</ul></li>`
+			)}${link('/liahona/2027/01/a?lang=eng', 'An Article')}</ul></nav>`,
+			'/liahona/2027/01'
+		);
+		expect(toc.title).toBe('Liahona January 2027');
+		expect(tocPages(toc, 'united states')).toEqual([
+			{
+				uri: '/liahona/2027/01/us',
+				title: 'Local',
+				section: 'United States and Canada Section'
+			},
+			{ uri: '/liahona/2027/01/a', title: 'An Article', section: undefined }
+		]);
+	});
+
+	it('makes one entry of a chapter listed by its headings', () => {
+		const heading = (n: number) => link(`/manual/handbook/1-work?lang=eng#title${n}`, `1.${n}`);
+		const toc = parseToc(
+			`<h1>Handbook</h1><nav class="manifest"><section><header><p class="title">Foundation</p></header><ul>${section('1. The Work', heading(1) + heading(2))}</ul></section></nav>`,
+			'/manual/handbook'
+		);
+		expect(tocPages(toc)).toEqual([
+			{ uri: '/manual/handbook/1-work', title: '1. The Work', section: 'Foundation' }
+		]);
 	});
 });
 

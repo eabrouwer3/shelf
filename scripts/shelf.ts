@@ -47,9 +47,14 @@ console.log(`Built ${book.fileName}: ${book.summary}`);
 
 if (command === 'build') {
 	const out = values.out ?? `build/books/${book.fileName}`;
-	await Bun.write(out, book.epub);
+	await Bun.write(out, book.bytes);
 	console.log(`Wrote ${out}`);
 } else {
-	await emailBook({ to: values.to!, fileName: book.fileName, bytes: book.epub, title: book.title });
+	await emailBook({
+		to: values.to!,
+		fileName: book.fileName,
+		bytes: book.bytes,
+		title: book.title
+	});
 	console.log(`Sent to ${values.to}`);
 }

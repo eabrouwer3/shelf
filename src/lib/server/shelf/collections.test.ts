@@ -12,6 +12,12 @@ describe('optionsForUrl', () => {
 		expect(optionsForUrl('about:blank')).toEqual([]);
 	});
 
+	it('passes a linked PDF through instead of reading it as an article', () => {
+		expect(labels('https://example.org/files/A_Reply.pdf')).toEqual([
+			{ collectionId: 'pdf', params: { url: 'https://example.org/files/A_Reply.pdf' } }
+		]);
+	});
+
 	it('offers the whole issue on a magazine article', () => {
 		expect(
 			labels('https://www.churchofjesuschrist.org/study/liahona/2026/11/12-some-article?lang=eng')
